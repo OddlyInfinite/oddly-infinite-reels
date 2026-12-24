@@ -1,0 +1,12 @@
+
+topic,body_region,series,priority,status
+Lumbar disc herniation,Spine,Spine Decoded,1,READY
+Lumbar radiculopathy,Spine,Nerve Explained,2,READY
+Knee osteoarthritis,Knee,Inside the Joint,3,READY
+Rotator cuff related shoulder pain,Shoulder,Muscle and Tendon Lab,4,READY
+Achilles tendinopathy,Ankle,Muscle and Tendon Lab,5,READY
+Plantar heel pain,Foot,Inside the Joint,6,READY
+Cervical radiculopathy,Neck,Nerve Explained,7,READY
+ACL injury,Knee,Inside the Joint,8,READY
+Lateral ankle sprain,Ankle,Inside the Joint,9,READY
+Carpal tunnel syndrome,Wrist,Nerve Explained,10,READY
