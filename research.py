@@ -1,7 +1,6 @@
 
 """
 ODDLY INFINITE — Clinical Research Engine
-File: src/research.py
 
 Purpose:
 Research physiotherapy conditions using Gemini and Google Search.
@@ -23,22 +22,31 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from google import genai
+from google.genai import types
 
 
 # --------------------------------------------------
 # 1. PROJECT CONFIGURATION
 # --------------------------------------------------
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+# Supports research.py in either the project root or src/.
+FILE_DIR = Path(__file__).resolve().parent
+
+if (FILE_DIR / "topics.csv").exists():
+    ROOT_DIR = FILE_DIR
+else:
+    ROOT_DIR = FILE_DIR.parent
 
 TOPICS_FILE = ROOT_DIR / "topics.csv"
-
 OUTPUT_DIR = ROOT_DIR / "output" / "research"
 
 MODEL_NAME = os.getenv(
     "GEMINI_MODEL",
     "gemini-3.8-flash"
 )
+
+# Allow longer responses for detailed clinical research.
+REQUEST_TIMEOUT_MS = 180000
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -48,17 +56,22 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 # --------------------------------------------------
 
 def create_gemini_client():
-    """Connect to Gemini using the GitHub secret or local environment."""
+    """Connect to Gemini using the local environment or GitHub Secret."""
 
     api_key = os.getenv("GEMINI_API_KEY")
 
     if not api_key:
         raise RuntimeError(
             "GEMINI_API_KEY is missing. "
-            "Add it to your environment or GitHub Secrets."
+            "Set it in your local environment or GitHub Secrets."
         )
 
-    return genai.Client(api_key=api_key)
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=REQUEST_TIMEOUT_MS
+        )
+    )
 
 
 # --------------------------------------------------
@@ -100,7 +113,9 @@ def load_topics():
         topics = list(reader)
 
     if not topics:
-        raise ValueError("topics.csv contains no conditions.")
+        raise ValueError(
+            "topics.csv contains no conditions."
+        )
 
     return topics
 
@@ -117,7 +132,10 @@ def get_topic(topic_name=None, topic_id=None):
 
     if topic_name:
         for topic in topics:
-            if topic["condition"].strip().lower() == topic_name.strip().lower():
+            if (
+                topic["condition"].strip().lower()
+                == topic_name.strip().lower()
+            ):
                 return topic
 
     available = ", ".join(
@@ -125,7 +143,8 @@ def get_topic(topic_name=None, topic_id=None):
     )
 
     raise ValueError(
-        "Condition not found. Available topics: " + available
+        "Condition not found. Available topics: "
+        + available
     )
 
 
@@ -134,7 +153,7 @@ def get_topic(topic_name=None, topic_id=None):
 # --------------------------------------------------
 
 def build_research_prompt(topic):
-    """Build a detailed, structured clinical research prompt."""
+    """Build a detailed clinical research prompt."""
 
     condition = topic["condition"]
     body_region = topic["body_region"]
@@ -166,7 +185,7 @@ IMPORTANT CLINICAL RULES:
 2. Distinguish established evidence from hypotheses,
    emerging research, and areas of uncertainty.
 
-3. Use reputable medical sources, clinical guidelines,
+3. Prioritize reputable medical sources, clinical guidelines,
    systematic reviews, and peer-reviewed research.
 
 4. Prefer sources such as:
@@ -177,26 +196,39 @@ IMPORTANT CLINICAL RULES:
    - Government health agencies
    - Recognized professional clinical guidelines
 
-5. Include publication years and direct source URLs
+5. Use Google Search to find relevant current sources.
+
+6. Include publication years and direct source URLs
    whenever available.
 
-6. Do not fabricate DOI numbers or study citations.
+7. Do not fabricate DOI numbers, authors, publication dates,
+   journal names, or study citations.
 
-7. Do not assume that an anatomical abnormality is
+8. Do not assume that an anatomical abnormality is
    necessarily the cause of a patient's symptoms.
 
-8. Explain clinical concepts accurately but make the
+9. Explain clinical concepts accurately but make the
    explanations understandable to patients.
 
-9. Identify emergency red flags and situations requiring
-   urgent medical assessment.
+10. Identify emergency red flags and situations requiring
+    urgent medical assessment.
 
-10. Physiotherapy recommendations must reflect current
+11. Physiotherapy recommendations must reflect current
     evidence and individual clinical assessment.
+
+12. Distinguish between:
+    - Established scientific knowledge
+    - Evidence-supported clinical recommendations
+    - Emerging or uncertain research
+    - Information requiring further verification
+
+13. Never present an AI-generated reference as verified
+    merely because it appears in the response.
 
 RESEARCH THE FOLLOWING SECTIONS:
 
 SECTION 1 — CONDITION OVERVIEW
+
 - Definition
 - Classification and types
 - Prevalence, where reliable data exists
@@ -204,6 +236,7 @@ SECTION 1 — CONDITION OVERVIEW
 - Natural history and prognosis
 
 SECTION 2 — DETAILED ANATOMY
+
 - Relevant bones
 - Joints
 - Muscles
@@ -215,13 +248,16 @@ SECTION 2 — DETAILED ANATOMY
 - Important anatomical landmarks
 
 SECTION 3 — NORMAL PHYSIOLOGY AND BIOMECHANICS
+
 - How the structures normally function
 - Normal movement mechanics
 - Forces and loading
 - Relevant tissue physiology
 
 SECTION 4 — PATHOPHYSIOLOGY
+
 Explain step by step:
+
 - What initially happens?
 - Which tissue or structure is affected?
 - What changes occur at cellular and tissue levels?
@@ -232,6 +268,7 @@ Explain step by step:
 - What causes symptoms?
 
 SECTION 5 — PATIENT PRESENTATION
+
 - Common symptoms
 - Pain characteristics
 - Functional limitations
@@ -239,6 +276,7 @@ SECTION 5 — PATIENT PRESENTATION
 - Relevant differential diagnoses
 
 SECTION 6 — DIAGNOSTIC CONSIDERATIONS
+
 - Relevant subjective assessment
 - Physical examination
 - Special tests and their limitations
@@ -246,6 +284,7 @@ SECTION 6 — DIAGNOSTIC CONSIDERATIONS
 - Diagnostic accuracy where evidence exists
 
 SECTION 7 — PHYSIOTHERAPY MANAGEMENT
+
 - Patient education
 - Exercise therapy
 - Mobility and strengthening
@@ -256,13 +295,16 @@ SECTION 7 — PHYSIOTHERAPY MANAGEMENT
 - Outcome measures
 
 SECTION 8 — RED FLAGS AND SAFETY
+
 - Emergency symptoms
 - Urgent referral criteria
 - Contraindications and precautions
 - When physiotherapy alone is inappropriate
 
 SECTION 9 — 3D ANIMATION BLUEPRINT
+
 Provide detailed visual instructions for:
+
 - Anatomical structures to model
 - Anatomical structures to label
 - Normal anatomy demonstration
@@ -273,9 +315,11 @@ Provide detailed visual instructions for:
 - What the viewer should see at each stage
 
 SECTION 10 — REFERENCES
+
 Provide a list of actual sources used.
 
 For each source include:
+
 - Title
 - Organization or authors, if available
 - Publication year
@@ -284,7 +328,9 @@ For each source include:
 - Which research claims it supports
 
 SECTION 11 — EVIDENCE QUALITY
+
 For important clinical claims, provide:
+
 - Claim
 - Supporting evidence
 - Evidence type
@@ -293,35 +339,44 @@ For important clinical claims, provide:
 
 FINAL OUTPUT REQUIREMENTS:
 
-Return ONLY valid JSON.
+Return ONLY one valid JSON object.
 
-Use the following structure:
+Use this exact top-level structure:
 
 {{
-  "condition": "{condition}",
-  "body_region": "{body_region}",
-  "research_date": "YYYY-MM-DD",
-  "clinical_review_required": true,
-  "sections": {{
-    "overview": {{}},
-    "anatomy": {{}},
-    "normal_biomechanics": {{}},
-    "pathophysiology": {{}},
-    "symptoms": {{}},
-    "diagnostic_considerations": {{}},
-    "physiotherapy_management": {{}},
-    "red_flags": {{}},
-    "animation_blueprint": {{}},
-    "evidence_quality": []
-  }},
-  "references": [],
-  "uncertainties": [],
-  "publication_warnings": []
+    "condition": "{condition}",
+    "body_region": "{body_region}",
+    "research_date": "YYYY-MM-DD",
+    "clinical_review_required": true,
+    "sections": {{
+        "overview": {{}},
+        "anatomy": {{}},
+        "normal_biomechanics": {{}},
+        "pathophysiology": {{}},
+        "symptoms": {{}},
+        "diagnostic_considerations": {{}},
+        "physiotherapy_management": {{}},
+        "red_flags": {{}},
+        "animation_blueprint": {{}},
+        "evidence_quality": []
+    }},
+    "references": [],
+    "uncertainties": [],
+    "publication_warnings": []
 }}
 
-Do not create fictional references.
-If information cannot be verified, explicitly state that
-it requires further verification.
+IMPORTANT:
+
+- Every section must contain meaningful information.
+- Do not leave required sections empty.
+- Use arrays for lists of items.
+- Use objects for structured explanations.
+- Return valid JSON with double-quoted keys and strings.
+- Do not include Markdown code fences.
+- Do not add commentary outside the JSON object.
+- Do not create fictional references.
+- If information cannot be verified, explicitly state
+  that it requires further verification.
 """
 
 
@@ -330,10 +385,12 @@ it requires further verification.
 # --------------------------------------------------
 
 def extract_json(response_text):
-    """Extract JSON from Gemini's response."""
+    """Extract a JSON object from Gemini's response."""
 
     if not response_text:
-        raise ValueError("Gemini returned an empty response.")
+        raise ValueError(
+            "Gemini returned an empty response."
+        )
 
     cleaned = response_text.strip()
 
@@ -352,11 +409,15 @@ def extract_json(response_text):
     )
 
     try:
-        return json.loads(cleaned)
+        report = json.loads(cleaned)
+
+        if isinstance(report, dict):
+            return report
+
     except json.JSONDecodeError:
         pass
 
-    # Attempt to locate a JSON object within the response.
+    # Attempt to locate a JSON object in the response.
     start = cleaned.find("{")
     end = cleaned.rfind("}")
 
@@ -365,20 +426,39 @@ def extract_json(response_text):
             "Gemini did not return a valid JSON object."
         )
 
-    return json.loads(cleaned[start:end + 1])
+    try:
+        report = json.loads(cleaned[start:end + 1])
+
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"Gemini returned malformed JSON: {error}"
+        ) from error
+
+    if not isinstance(report, dict):
+        raise ValueError(
+            "Research report must be a JSON object."
+        )
+
+    return report
 
 
 def validate_report(report, topic):
     """Check that the research report has the expected structure."""
 
     if not isinstance(report, dict):
-        raise ValueError("Research report must be a JSON object.")
+        raise ValueError(
+            "Research report must be a JSON object."
+        )
 
     if report.get("condition") != topic["condition"]:
-        raise ValueError("Report condition does not match the requested topic.")
+        raise ValueError(
+            "Report condition does not match the requested topic."
+        )
 
     if not isinstance(report.get("sections"), dict):
-        raise ValueError("Research report is missing its sections object.")
+        raise ValueError(
+            "Research report is missing its sections object."
+        )
 
     required_sections = [
         "overview",
@@ -394,17 +474,35 @@ def validate_report(report, topic):
     ]
 
     missing = [
-        section for section in required_sections
+        section
+        for section in required_sections
         if section not in report["sections"]
     ]
 
     if missing:
         raise ValueError(
-            "Missing research sections: " + ", ".join(missing)
+            "Missing research sections: "
+            + ", ".join(missing)
         )
 
     if not isinstance(report.get("references"), list):
-        raise ValueError("References must be a list.")
+        raise ValueError(
+            "References must be a list."
+        )
+
+    if not isinstance(
+        report.get("uncertainties", []), list
+    ):
+        raise ValueError(
+            "Uncertainties must be a list."
+        )
+
+    if not isinstance(
+        report.get("publication_warnings", []), list
+    ):
+        raise ValueError(
+            "Publication warnings must be a list."
+        )
 
     report["clinical_review_required"] = True
 
@@ -412,7 +510,93 @@ def validate_report(report, topic):
 
 
 # --------------------------------------------------
-# 6. RUN CLINICAL RESEARCH
+# 6. EXTRACT GOOGLE SEARCH GROUNDING SOURCES
+# --------------------------------------------------
+
+def extract_grounding_sources(response):
+    """
+    Extract source information actually returned through
+    Google's Search grounding metadata.
+
+    These sources are separate from references generated
+    by the model and still require clinical verification.
+    """
+
+    sources = []
+    search_queries = []
+
+    candidates = getattr(
+        response,
+        "candidates",
+        None
+    ) or []
+
+    for candidate in candidates:
+
+        metadata = getattr(
+            candidate,
+            "grounding_metadata",
+            None
+        )
+
+        if metadata is None:
+            continue
+
+        queries = getattr(
+            metadata,
+            "web_search_queries",
+            None
+        ) or []
+
+        for query in queries:
+            if query not in search_queries:
+                search_queries.append(query)
+
+        chunks = getattr(
+            metadata,
+            "grounding_chunks",
+            None
+        ) or []
+
+        for chunk in chunks:
+
+            web_source = getattr(
+                chunk,
+                "web",
+                None
+            )
+
+            if web_source is None:
+                continue
+
+            title = getattr(
+                web_source,
+                "title",
+                None
+            )
+
+            url = getattr(
+                web_source,
+                "uri",
+                None
+            )
+
+            if not url:
+                continue
+
+            source = {
+                "title": title or "Untitled source",
+                "url": url
+            }
+
+            if source not in sources:
+                sources.append(source)
+
+    return sources, search_queries
+
+
+# --------------------------------------------------
+# 7. RUN CLINICAL RESEARCH
 # --------------------------------------------------
 
 def research_condition(topic):
@@ -431,45 +615,72 @@ def research_condition(topic):
     prompt = build_research_prompt(topic)
 
     print("\nSending clinical research request to Gemini...")
+    print("Google Search grounding is enabled.")
+    print("This may take a few minutes.")
 
-    interaction = client.interactions.create(
+    # Use the standard generate_content API.
+    # This is the endpoint verified by the local connection test.
+
+    response = client.models.generate_content(
         model=MODEL_NAME,
-        input=prompt,
-        tools=[
-            {"type": "google_search"}
-        ],
-        store=False
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            tools=[
+                types.Tool(
+                    google_search=types.GoogleSearch()
+                )
+            ],
+            temperature=0.2
+        )
     )
 
-    response_text = interaction.output_text
+    response_text = response.text
 
     if not response_text:
         raise RuntimeError(
             "Gemini did not produce a text research report."
         )
 
-    print("Research response received.")
+    print("\nResearch response received.")
+    print("Extracting Google Search grounding sources...")
     print("Validating JSON structure...")
 
     report = extract_json(response_text)
 
-    report = validate_report(report, topic)
+    report = validate_report(
+        report,
+        topic
+    )
 
+    # Add the actual research date.
     report["research_date"] = datetime.now(
         timezone.utc
     ).date().isoformat()
 
     report["model_used"] = MODEL_NAME
 
+    # Keep model-generated references separate from
+    # the sources returned in Google's grounding metadata.
+    grounding_sources, search_queries = (
+        extract_grounding_sources(response)
+    )
+
+    report["google_search_grounding"] = {
+        "enabled": True,
+        "sources": grounding_sources,
+        "search_queries": search_queries
+    }
+
     report["source_verification_status"] = (
-        "AI-generated references require independent verification."
+        "AI-generated references and Google Search sources "
+        "require independent clinical verification."
     )
 
     return report
 
 
 # --------------------------------------------------
-# 7. SAVE RESEARCH REPORT
+# 8. SAVE RESEARCH REPORT
 # --------------------------------------------------
 
 def save_report(report, topic):
@@ -481,7 +692,9 @@ def save_report(report, topic):
         topic["condition"].lower()
     ).strip("_")
 
-    output_file = OUTPUT_DIR / f"{safe_name}_research.json"
+    output_file = (
+        OUTPUT_DIR / f"{safe_name}_research.json"
+    )
 
     with output_file.open(
         "w",
@@ -499,10 +712,11 @@ def save_report(report, topic):
 
 
 # --------------------------------------------------
-# 8. COMMAND LINE INTERFACE
+# 9. COMMAND LINE INTERFACE
 # --------------------------------------------------
 
 def main():
+
     parser = argparse.ArgumentParser(
         description="ODDLY INFINITE Clinical Research Engine"
     )
@@ -510,7 +724,10 @@ def main():
     parser.add_argument(
         "--topic",
         type=str,
-        help="Condition name, for example Lumbar Disc Herniation"
+        help=(
+            "Condition name, for example "
+            "Lumbar Disc Herniation"
+        )
     )
 
     parser.add_argument(
@@ -521,7 +738,13 @@ def main():
 
     args = parser.parse_args()
 
+    if not args.topic and not args.topic_id:
+        parser.error(
+            "Provide either --topic or --topic-id."
+        )
+
     try:
+
         topic = get_topic(
             topic_name=args.topic,
             topic_id=args.topic_id
@@ -529,7 +752,10 @@ def main():
 
         report = research_condition(topic)
 
-        output_file = save_report(report, topic)
+        output_file = save_report(
+            report,
+            topic
+        )
 
         print("\n" + "=" * 60)
         print("RESEARCH COMPLETED SUCCESSFULLY")
@@ -537,15 +763,25 @@ def main():
 
         print(f"\nCondition: {topic['condition']}")
         print(f"Saved report: {output_file}")
-        print(f"References found: {len(report['references'])}")
+
+        print(
+            "References generated: "
+            f"{len(report['references'])}"
+        )
+
+        print(
+            "Google Search grounding sources: "
+            f"{len(report['google_search_grounding']['sources'])}"
+        )
 
         print(
             "\nIMPORTANT: This is an AI-generated research draft. "
-            "Verify its references and clinical claims before "
-            "using it for patient education."
+            "Verify all references, clinical claims, and "
+            "recommendations before using it for patient education."
         )
 
     except Exception as error:
+
         print("\nRESEARCH FAILED")
         print(f"Reason: {error}")
 
